@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+
+# Local test output (the grader's /output is outside the repository)
+out/
+
+# Logs and OS files
+*.log
+.DS_Store
+
+# Bundle artifacts (built by the parent; never committed)
+transcripts.tar.gz
+*.tar.gz
