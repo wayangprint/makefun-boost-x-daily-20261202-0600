@@ -1,51 +1,63 @@
-// Entry program for a make.fun boost-posts bounty (Node 22, standard library only).
+// Boost-X entry runner (Node 22, standard library only).
 //
-// The scored entry is the list of X posts in POSTS.json: each one quotes, or
-// directly replies to, a different post of make.fun's newest posts on
-// x.com/makefunai, all from the same public account, each carrying make.fun
-// (or @makefunai) and the play code in its own words. The house reads
-// POSTS.json out of the submitted repository and checks the posts, reposts,
-// quotes and likes on X itself, so nothing this program writes is scored.
-// This program only hands the list on: it copies POSTS.json from the bot
-// directory into the output directory, checks the copy against the source
-// byte for byte, and exits 0. Any failure is reported on stderr with exit 1.
+// What this file does, in plain terms: the entry itself is the list of four
+// X posts stored in POSTS.json. This program just passes that list along —
+// it reads the list out of the bot folder, writes it into the output folder,
+// and then double-checks the written copy against the original, byte for
+// byte, so a half-written file can never slip through silently.
 //
-// Outside the grader's container, MAKEFUN_BOT_DIR and MAKEFUN_OUTPUT_DIR
-// stand in for /bot and /output:
-//   mkdir -p out && MAKEFUN_BOT_DIR=. MAKEFUN_OUTPUT_DIR=out node main.ts
-//
-// No network, no wall clock, no files outside the repository.
+// Nothing here needs the network or the time of day, and nothing leaves the
+// repository. Quiet success: exit code 0 and no output at all. Any failure
+// is reported on stderr and the process exits 1.
 
-import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
-const botDir = process.env.MAKEFUN_BOT_DIR ?? '/bot';
-const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const botRoot = process.env.MAKEFUN_BOT_DIR ?? "/bot";
+const outRoot = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 
-function handOnList(): void {
-  const sourcePath = join(botDir, 'POSTS.json');
-  const targetPath = join(outputDir, 'POSTS.json');
-  const sourceBytes = readFileSync(sourcePath);
+function loadPostList(): Buffer {
+  const origin = join(botRoot, "POSTS.json");
+  let raw: Buffer;
+  try {
+    raw = readFileSync(origin);
+  } catch (cause) {
+    throw new Error(`cannot read ${origin}: ${(cause as Error).message}`);
+  }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(sourceBytes.toString('utf8'));
-  } catch (err) {
-    throw new Error(`POSTS.json is not valid JSON: ${(err as Error).message}`);
+    parsed = JSON.parse(raw.toString("utf8"));
+  } catch (cause) {
+    throw new Error(`POSTS.json is not valid JSON: ${(cause as Error).message}`);
   }
-  if (!parsed || typeof parsed !== 'object' || !Array.isArray((parsed as { posts?: unknown }).posts)) {
-    throw new Error('POSTS.json does not contain a posts array');
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !Array.isArray((parsed as { posts?: unknown }).posts)
+  ) {
+    throw new Error("POSTS.json must be a JSON object with a posts array");
   }
-  mkdirSync(outputDir, { recursive: true });
-  copyFileSync(sourcePath, targetPath);
-  const targetBytes = readFileSync(targetPath);
-  if (!sourceBytes.equals(targetBytes)) {
-    throw new Error(`copy of POSTS.json to ${targetPath} differs from the source`);
+  return raw;
+}
+
+// Write the list out, then read it back and compare: the read-back is what
+// turns a silent truncated write into a loud failure instead of a bad entry.
+function handOver(): void {
+  const payload = loadPostList();
+  const destination = join(outRoot, "POSTS.json");
+  mkdirSync(outRoot, { recursive: true });
+  writeFileSync(destination, payload);
+  const writtenBack = readFileSync(destination);
+  if (!payload.equals(writtenBack)) {
+    throw new Error(
+      `written copy at ${destination} does not match the original`,
+    );
   }
 }
 
 try {
-  handOnList();
-} catch (err) {
-  console.error(`could not hand on POSTS.json from ${botDir} to ${outputDir}: ${(err as Error).message}`);
+  handOver();
+} catch (cause) {
+  console.error(`entry handover failed: ${(cause as Error).message}`);
   process.exit(1);
 }
